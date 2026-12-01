@@ -215,7 +215,7 @@ class TGlassesP4Driver {
 
   /**
    * @brief 开启 ESP32-C5 电源并将 USB 切换至板载 CH343P
-   * @return 最小板级驱动已就绪且 GPIO 操作成功时返回 true
+   * @return 电源已就绪且 GPIO 操作成功时返回 true
    * @note 释放 P4 对 C5 EN 的控制，由主机工具通过 CH343P 的 DTR/RTS 进入下载模式。
    */
   bool EnterEsp32c5DownloadMode();
@@ -251,6 +251,13 @@ class TGlassesP4Driver {
    * @note 由单个任务轮询，不与校准或反初始化并行调用。
    */
   bool ReadAw93307Touch(Aw93307TouchState& state);
+
+  /**
+   * @brief 设置 ESP32-C5 复位（EN）引脚电平
+   * @param level true 输出高电平（释放复位），false 输出低电平（保持复位）
+   * @return GPIO 配置与电平写入成功返回 true，否则返回 false
+   */
+  bool SetEsp32c5ResetLevel(bool level);
 
  private:
   struct Bus {

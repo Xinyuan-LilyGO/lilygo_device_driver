@@ -788,7 +788,9 @@ bool TGlassesP4Driver::InitPower() {
       !SetAudioPowerEnabled(false) ||
       !platform_hal_->SetGpioMode(gpio::power::kAudioPowerEn,
           cpp_bus_driver::PlatformHal::GpioMode::kOutput,
-          cpp_bus_driver::PlatformHal::GpioStatus::kDisable)) {
+          cpp_bus_driver::PlatformHal::GpioStatus::kDisable) ||
+      !SetEsp32c5PowerEnabled(true) ||
+      !SetEsp32c5ResetLevel(false)) {
     DeinitLdoPower(3);
     DeinitLdoPower(4);
     return false;
@@ -1116,6 +1118,15 @@ bool TGlassesP4Driver::SetEsp32c5PowerEnabled(bool enabled) {
              gpio::esp32c5::kPowerEn, GpioMode::kOutput, GpioStatus::kDisable);
 }
 
+bool TGlassesP4Driver::SetEsp32c5ResetLevel(bool level) {
+  using GpioMode = cpp_bus_driver::PlatformHal::GpioMode;
+  using GpioStatus = cpp_bus_driver::PlatformHal::GpioStatus;
+  return platform_hal_ != nullptr &&
+         platform_hal_->GpioWrite(gpio::esp32c5::kEn, level) &&
+         platform_hal_->SetGpioMode(
+             gpio::esp32c5::kEn, GpioMode::kOutput, GpioStatus::kDisable);
+}
+
 bool TGlassesP4Driver::SetCameraPowerEnabled(bool enabled) {
   if (!IsSgm38121Ready()) {
     return !enabled;
@@ -1168,6 +1179,7 @@ bool TGlassesP4Driver::PrepareDriversForPowerOff() {
   result &= DeinitLr2021();
   result &= SetCameraPowerEnabled(false);
   result &= DeinitSdmmc();
+  result &= SetEsp32c5ResetLevel(false);
   result &= SetEsp32c5PowerEnabled(false);
   if (IsSgm38121Ready()) {
     result &= chip_.sgm38121->SetChannelStatus(
@@ -1187,7 +1199,8 @@ bool TGlassesP4Driver::PrepareDriversForPowerOff() {
 bool TGlassesP4Driver::EnterEsp32c5DownloadMode() {
   using GpioMode = cpp_bus_driver::PlatformHal::GpioMode;
   using GpioStatus = cpp_bus_driver::PlatformHal::GpioStatus;
-  if (!minimal_drivers_initialized_ ||
+  // 释放 P4 对 C5 EN 的推挽控制，改由外部上拉与 CH343P DTR/RTS 控制复位时序。
+  if (!power_initialized_ || platform_hal_ == nullptr ||
       !platform_hal_->SetGpioMode(
           gpio::esp32c5::kEn, GpioMode::kInput, GpioStatus::kDisable) ||
       !SetUartTarget(UartTarget::kEsp32p4) ||
@@ -1206,7 +1219,7 @@ bool TGlassesP4Driver::EnterEsp32c5DownloadMode() {
 bool TGlassesP4Driver::SetUartTarget(UartTarget target) {
   using GpioMode = cpp_bus_driver::PlatformHal::GpioMode;
   using GpioStatus = cpp_bus_driver::PlatformHal::GpioStatus;
-  return minimal_drivers_initialized_ &&
+  return power_initialized_ && platform_hal_ != nullptr &&
          platform_hal_->GpioWrite(
              gpio::usb::kSelect, target == UartTarget::kEsp32c5) &&
          platform_hal_->SetGpioMode(
