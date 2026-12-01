@@ -224,7 +224,6 @@ class TDisplayP4AirDriver {
   bool SetScreenSleep(bool sleep);
   bool SetEs8390OperatingMode(Es8390OperatingMode mode);
   bool SetLr2021OperatingMode(Lr2021OperatingMode mode);
-  bool SetEsp32c5PowerEnabled(bool enabled);
   bool SetCameraPowerEnabled(bool enabled);
   /**
    * @brief 设置外设 3.3V 电源使能，不自动处理信号 IO 隔离
@@ -253,6 +252,8 @@ class TDisplayP4AirDriver {
    * @return 串口切换成功时返回 true，否则返回 false。
    */
   bool SetUartTarget(UartTarget target);
+
+  bool SetEsp32c5ResetLevel(bool level);
 
  private:
   struct Bus {

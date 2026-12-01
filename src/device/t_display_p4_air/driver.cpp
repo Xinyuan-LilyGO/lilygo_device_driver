@@ -1938,11 +1938,11 @@ bool TDisplayP4AirDriver::SetLr2021OperatingMode(Lr2021OperatingMode mode) {
              LR20XX_SYSTEM_STANDBY_MODE_RC) == LR20XX_STATUS_OK;
 }
 
-bool TDisplayP4AirDriver::SetEsp32c5PowerEnabled(bool enabled) {
+bool TDisplayP4AirDriver::SetEsp32c5ResetLevel(bool level) {
   if (!chip_status_.xl9535.init_flag) {
-    return !enabled;
+    return !level;
   }
-  return chip_.xl9535->GpioWrite(gpio::xl9535::kEsp32c5En, enabled ? 1 : 0);
+  return chip_.xl9535->GpioWrite(gpio::xl9535::kEsp32c5En, level ? 1 : 0);
 }
 
 bool TDisplayP4AirDriver::SetCameraPowerEnabled(bool enabled) {
@@ -2007,7 +2007,7 @@ bool TDisplayP4AirDriver::PrepareDriversForPowerOff() {
   result &= DeinitSt25r3916();
   result &= DeinitNrf9151();
   result &= SetCameraPowerEnabled(false);
-  result &= SetEsp32c5PowerEnabled(false);
+  result &= SetEsp32c5ResetLevel(false);
   result &= DeinitSdmmc(false);
 
   // 将外设复位、电源使能及控制引脚设置为关机安全电平。

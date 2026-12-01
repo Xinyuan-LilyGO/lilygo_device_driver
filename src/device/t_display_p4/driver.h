@@ -380,14 +380,12 @@ class TDisplayP4Driver {
   bool SetLr2021OperatingMode(Lr2021OperatingMode mode);
   bool SetBhi260apSleep(bool sleep);
   bool SetQmc6309Sleep(bool sleep);
-  bool SetEsp32c5PowerEnabled(bool enabled);
 
   bool PrepareMinimalDriversForPowerOff();
 #else
   bool SetImuSleep(bool sleep);
   bool SetEs8311OperatingMode(Es8311OperatingMode mode);
   bool SetRadioOperatingMode(RadioOperatingMode mode);
-  bool SetEsp32c6PowerEnabled(bool enabled);
   bool SetEthernetPowerEnabled(bool enabled);
 #endif
   bool SetCc1101OperatingMode(Cc1101OperatingMode mode);
@@ -434,6 +432,10 @@ class TDisplayP4Driver {
    * @return 选择 EX_VBAT 返回true，选择 P4_VBAT 或芯片未初始化返回false
    */
   bool IsExternalBatterySelected() const;
+
+  bool SetEsp32c5ResetLevel(bool level);
+#else
+  bool SetEsp32c6ResetLevel(bool level);
 #endif
 
  private:

@@ -1016,11 +1016,11 @@ bool TDisplayP4Driver::SetLr2021OperatingMode(Lr2021OperatingMode mode) {
   return true;
 }
 
-bool TDisplayP4Driver::SetEsp32c5PowerEnabled(bool enabled) {
+bool TDisplayP4Driver::SetEsp32c5ResetLevel(bool level) {
   if (!chip_status_.xl9535.init_flag) {
-    return !enabled;
+    return !level;
   }
-  return chip_.xl9535->GpioWrite(gpio::xl9535::kEsp32c5En, enabled ? 1 : 0);
+  return chip_.xl9535->GpioWrite(gpio::xl9535::kEsp32c5En, level ? 1 : 0);
 }
 
 bool TDisplayP4Driver::PrepareMinimalDriversForPowerOff() {
@@ -1070,7 +1070,7 @@ bool TDisplayP4Driver::PrepareDriversForPowerOff() {
   result &= DeinitLr2021();
   result &= DeinitL76k();
   result &= SetCameraPowerEnabled(false);
-  result &= SetEsp32c5PowerEnabled(false);
+  result &= SetEsp32c5ResetLevel(false);
   result &= DeinitSdmmc(false);
   if (!result) {
     return false;
