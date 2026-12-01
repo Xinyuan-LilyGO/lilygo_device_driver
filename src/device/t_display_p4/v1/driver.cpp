@@ -455,7 +455,7 @@ bool TDisplayP4Driver::InitEs8311() {
       cpp_bus_driver::Es8311::MicInput::kMic1p1n);
   result &= chip_.es8311->SetAdcAutoVolumeControl(false);
   result &=
-      chip_.es8311->SetAdcGain(cpp_bus_driver::Es8311::AdcGain::kGain18Db);
+      chip_.es8311->SetAdcGain(cpp_bus_driver::Es8311::AdcGain::kGain30Db);
   result &= chip_.es8311->SetAdcPgaGain(
       cpp_bus_driver::Es8311::AdcPgaGain::kGain30Db);
   result &= chip_.es8311->SetAdcVolume(191);
