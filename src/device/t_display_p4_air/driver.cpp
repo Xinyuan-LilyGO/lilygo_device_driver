@@ -181,12 +181,9 @@ bool TDisplayP4AirDriver::Init(InitMode mode) {
   const bool result = InitDrivers(mode);
   const int64_t elapsed_time_us =
       platform_hal_->GetSystemTimeUs() - start_time_us;
-  LogMessage(result ? LogLevel::kInfo : LogLevel::kError, __FILE__, __LINE__,
-      "TDisplayP4AirDriver init (mode: %s, result: %s, elapsed: "
-      "%lld ms)\n",
+  LogMessage(LogLevel::kInfo, __FILE__, __LINE__,
+      "TDisplayP4AirDriver init timing (mode: %s, elapsed: %lld ms)\n",
       mode == InitMode::kAsync ? "async" : "sync",
-      result ? (mode == InitMode::kAsync ? "tasks scheduled" : "success")
-             : "failed",
       static_cast<long long>(elapsed_time_us / 1000));
   return result;
 }
@@ -655,6 +652,7 @@ bool TDisplayP4AirDriver::InitHi8561Touch() {
 bool TDisplayP4AirDriver::InitRm69a10() {
   if (chip_.rm69a10 == nullptr) {
     chip_status_.rm69a10.init_flag = false;
+    LogMessage(LogLevel::kError, __FILE__, __LINE__, "InitRm69a10 failed\n");
     return false;
   }
 
@@ -678,6 +676,7 @@ bool TDisplayP4AirDriver::InitRm69a10() {
 bool TDisplayP4AirDriver::InitGt9895() {
   chip_status_.gt9895.init_flag = false;
   if (!chip_status_.xl9535.init_flag || chip_.gt9895 == nullptr) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__, "InitGt9895 failed\n");
     return false;
   }
   bool reset_result = chip_.xl9535->GpioWrite(
@@ -685,17 +684,20 @@ bool TDisplayP4AirDriver::InitGt9895() {
   reset_result &= chip_.xl9535->SetGpioMode(
       gpio::xl9535::kTouchRst, cpp_bus_driver::Xl95x5::Mode::kOutput);
   if (!reset_result) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__, "InitGt9895 failed\n");
     return false;
   }
   platform_hal_->DelayMs(30);
   if (!chip_.xl9535->GpioWrite(
       gpio::xl9535::kTouchRst, 0)) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__, "InitGt9895 failed\n");
     return false;
   }
   platform_hal_->DelayMs(100);
   if (!chip_.gt9895->Init(device::gt9895::kI2cFrequencyHz)) {
     chip_.xl9535->GpioWrite(
         gpio::xl9535::kTouchRst, 1);
+    LogMessage(LogLevel::kError, __FILE__, __LINE__, "InitGt9895 failed\n");
     return false;
   }
   chip_status_.gt9895.init_flag = true;
@@ -734,6 +736,7 @@ bool TDisplayP4AirDriver::InitAw86224() {
     return true;
   }
   if (!chip_status_.xl9535.init_flag || chip_.aw86224 == nullptr) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__, "InitAw86224 failed\n");
     return false;
   }
   bool reset_result = chip_.xl9535->GpioWrite(gpio::xl9535::kAw86224Rst, 0);
@@ -998,7 +1001,7 @@ bool TDisplayP4AirDriver::InitEs8390() {
     result &= ConfigureEs8390OutputPolarity();
     result &= (esp_codec_dev_set_out_vol(es8390_output_codec_dev_, 100) ==
                ESP_CODEC_DEV_OK);
-    result &= (esp_codec_dev_set_in_gain(es8390_input_codec_dev_, 20.0f) ==
+    result &= (esp_codec_dev_set_in_gain(es8390_input_codec_dev_, 30.5f) ==
                ESP_CODEC_DEV_OK);
   }
 
@@ -1223,8 +1226,14 @@ bool TDisplayP4AirDriver::InitNrf9151() {
 }
 
 bool TDisplayP4AirDriver::InitPower() {
+  CreateDrivers();
   if (power_initialized_) {
     return true;
+  }
+  if (platform_hal_ == nullptr) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__,
+        "Cannot initialize power without a platform HAL\n");
+    return false;
   }
   // 先预置使能电平，再配置输出方向；后续开关电源只需切换电平。
   if (!Set3v3PowerEnabled(true) ||
@@ -1246,6 +1255,8 @@ bool TDisplayP4AirDriver::InitPower() {
 
 bool TDisplayP4AirDriver::InitScreen() {
   if (!chip_status_.xl9535.init_flag) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__,
+        "Cannot initialize screen before XL9535\n");
     return false;
   }
   bool reset_pin_initialized = true;
@@ -1309,6 +1320,8 @@ bool TDisplayP4AirDriver::InitScreen() {
       result = InitRm69a10();
       break;
     default:
+      LogMessage(LogLevel::kError, __FILE__, __LINE__,
+          "Cannot initialize an unknown screen type\n");
       break;
   }
   if (!result) {
@@ -1325,6 +1338,8 @@ bool TDisplayP4AirDriver::InitTouch() {
     case ScreenType::kRm69a10:
       return chip_status_.gt9895.init_flag || InitGt9895();
     default:
+      LogMessage(LogLevel::kError, __FILE__, __LINE__,
+          "Cannot initialize touch for an unknown screen type\n");
       return false;
   }
 }
@@ -1336,15 +1351,14 @@ bool TDisplayP4AirDriver::InitScreenBacklight() {
     case device::ScreenType::kRm69a10:
       return true;
     default:
+      LogMessage(LogLevel::kError, __FILE__, __LINE__,
+          "Cannot initialize backlight for an unknown screen type\n");
       return false;
   }
 }
 
 bool TDisplayP4AirDriver::InitSpiffs(
     const char* base_path, esp_vfs_spiffs_conf_t& spiffs_conf) {
-  if (base_path == nullptr || base_path[0] == '\0') {
-    return false;
-  }
   SpiffsConfig config;
   config.base_path = base_path;
   if (!lilygo_device_driver::InitSpiffs(config)) {
@@ -1359,12 +1373,16 @@ bool TDisplayP4AirDriver::InitSpiffs(
 
 bool TDisplayP4AirDriver::InitSdmmc(const char* base_path, int max_freq_khz) {
   if (base_path == nullptr || base_path[0] == '\0' || max_freq_khz <= 0) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__,
+        "Invalid SDMMC mount configuration\n");
     return false;
   }
   if (sd_card_.IsMounted() && !DeinitSdmmc()) {
     return false;
   }
   if (!chip_status_.xl9535.init_flag || chip_.xl9535 == nullptr) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__,
+        "Cannot initialize SDMMC before XL9535\n");
     return false;
   }
   bool power_enabled = true;
@@ -1402,12 +1420,16 @@ bool TDisplayP4AirDriver::InitSdmmc(const char* base_path, int max_freq_khz) {
 bool TDisplayP4AirDriver::InitSdspi(
     const char* base_path, spi_host_device_t host_id, int max_freq_khz) {
   if (base_path == nullptr || base_path[0] == '\0' || max_freq_khz <= 0) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__,
+        "Invalid SDSPI mount configuration\n");
     return false;
   }
   if (sd_card_.IsMounted() && !DeinitSdmmc()) {
     return false;
   }
   if (!chip_status_.xl9535.init_flag || chip_.xl9535 == nullptr) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__,
+        "Cannot initialize SDSPI before XL9535\n");
     return false;
   }
   bool power_enabled = true;
@@ -1560,6 +1582,11 @@ bool TDisplayP4AirDriver::Set3v3PowerEnabled(bool enabled) {
     return false;
   }
   return platform_hal_->GpioWrite(gpio::power::kEnable3v3, enabled);
+}
+
+bool TDisplayP4AirDriver::DeinitAxp517() {
+  chip_status_.axp517.init_flag = false;
+  return chip_.axp517 == nullptr || chip_.axp517->Deinit(false);
 }
 
 bool TDisplayP4AirDriver::DeinitPower() {
@@ -1840,6 +1867,8 @@ bool TDisplayP4AirDriver::DetectScreenType() {
 
   if (!chip_status_.xl9535.init_flag || chip_.xl9535 == nullptr ||
       chip_.gt9895 == nullptr) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__,
+        "Cannot detect screen type without XL9535 and GT9895 drivers\n");
     return false;
   }
   bool reset_result = chip_.xl9535->GpioWrite(
@@ -1977,11 +2006,7 @@ bool TDisplayP4AirDriver::PrepareMinimalDriversForPowerOff() {
     result &= chip_.xl9535->Deinit(false);
     chip_status_.xl9535.init_flag = false;
   }
-  if (chip_status_.axp517.init_flag && chip_.axp517 != nullptr) {
-    result &= chip_.axp517->Deinit(false);
-    chip_status_.axp517.init_flag = false;
-  }
-
+  result &= DeinitAxp517();
   result &= DeinitPower();
 
   minimal_drivers_initialized_ = false;

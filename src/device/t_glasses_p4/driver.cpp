@@ -130,12 +130,9 @@ bool TGlassesP4Driver::Init(InitMode mode) {
   const bool result = InitDrivers(mode);
   const int64_t elapsed_time_us =
       platform_hal_->GetSystemTimeUs() - start_time_us;
-  LogMessage(result ? LogLevel::kInfo : LogLevel::kError, __FILE__, __LINE__,
-      "TGlassesP4Driver init (mode: %s, result: %s, elapsed: "
-      "%lld ms)\n",
+  LogMessage(LogLevel::kInfo, __FILE__, __LINE__,
+      "TGlassesP4Driver init timing (mode: %s, elapsed: %lld ms)\n",
       mode == InitMode::kAsync ? "async" : "sync",
-      result ? (mode == InitMode::kAsync ? "tasks scheduled" : "success")
-             : "failed",
       static_cast<long long>(elapsed_time_us / 1000));
   return result;
 }
@@ -159,6 +156,8 @@ bool TGlassesP4Driver::InitMinimalDrivers() {
 
 bool TGlassesP4Driver::InitDrivers(InitMode mode) {
   if (mode != InitMode::kSync && mode != InitMode::kAsync) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__,
+        "Invalid driver initialization mode\n");
     return false;
   }
   if (!InitMinimalDrivers()) {
@@ -178,35 +177,23 @@ bool TGlassesP4Driver::InitDrivers(InitMode mode) {
         },
         "InitScreenTask", 4096, this, 3);
 
-    result &= async_init_manager_.StartTask(
-        [](void* arg) {
-          auto* self = static_cast<TGlassesP4Driver*>(arg);
-          if (!self->async_init_manager_.stop_requested()) {
-            self->InitEs8389();
-          }
-          self->async_init_manager_.FinishTask();
-        },
-        "InitEs8389Task", 4096, this, 3);
-
+    // AW86224、AW93307 与 ES8389 共用 LP I2C 总线，在同一个异步任务内串行初始化，
+    // 避免多任务并发访问或切换速率导致 I2C 总线冲突，同时与屏幕和射频保持并行。
     result &= async_init_manager_.StartTask(
         [](void* arg) {
           auto* self = static_cast<TGlassesP4Driver*>(arg);
           if (!self->async_init_manager_.stop_requested()) {
             self->InitAw86224();
           }
-          self->async_init_manager_.FinishTask();
-        },
-        "InitAw86224Task", 4096, this, 3);
-
-    result &= async_init_manager_.StartTask(
-        [](void* arg) {
-          auto* self = static_cast<TGlassesP4Driver*>(arg);
           if (!self->async_init_manager_.stop_requested()) {
             self->InitAw93307();
           }
+          if (!self->async_init_manager_.stop_requested()) {
+            self->InitEs8389();
+          }
           self->async_init_manager_.FinishTask();
         },
-        "InitAw93307Task", 4096, this, 3);
+        "InitLpI2cTask", 4096, this, 3);
 
     result &= async_init_manager_.StartTask(
         [](void* arg) {
@@ -232,6 +219,7 @@ bool TGlassesP4Driver::InitBq25896() {
     return true;
   }
   if (!power_initialized_ || chip_.bq25896 == nullptr) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__, "InitBq25896 failed\n");
     return false;
   }
   const bool result = chip_.bq25896->Init();
@@ -249,6 +237,7 @@ bool TGlassesP4Driver::InitBq27220() {
     return true;
   }
   if (!power_initialized_ || chip_.bq27220 == nullptr) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__, "InitBq27220 failed\n");
     return false;
   }
   const bool result = chip_.bq27220->Init() &&
@@ -257,6 +246,8 @@ bool TGlassesP4Driver::InitBq27220() {
     chip_.bq27220->Deinit(false);
   }
   chip_status_.bq27220.init_flag = result;
+  LogMessage(result ? LogLevel::kInfo : LogLevel::kError, __FILE__, __LINE__,
+      result ? "InitBq27220 success\n" : "InitBq27220 failed\n");
   return result;
 }
 
@@ -265,6 +256,7 @@ bool TGlassesP4Driver::InitSgm38121() {
     return true;
   }
   if (!power_initialized_ || chip_.sgm38121 == nullptr) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__, "InitSgm38121 failed\n");
     return false;
   }
   if (!chip_.sgm38121->Init()) {
@@ -330,9 +322,11 @@ bool TGlassesP4Driver::InitRx8130ce() {
   }
   if (!chip_.rx8130ce->Init(device::rx8130ce::kI2cFrequencyHz)) {
     chip_.rx8130ce->Deinit(false);
+    LogMessage(LogLevel::kError, __FILE__, __LINE__, "InitRx8130ce failed\n");
     return false;
   }
   chip_status_.rx8130ce.init_flag = true;
+  LogMessage(LogLevel::kInfo, __FILE__, __LINE__, "InitRx8130ce success\n");
   return true;
 }
 
@@ -475,7 +469,7 @@ bool TGlassesP4Driver::InitEs8389() {
   if (result) {
     result &= esp_codec_dev_set_out_vol(es8389_output_codec_dev_, 100) ==
               ESP_CODEC_DEV_OK;
-    result &= esp_codec_dev_set_in_gain(es8389_input_codec_dev_, 20.0f) ==
+    result &= esp_codec_dev_set_in_gain(es8389_input_codec_dev_, 30.5f) ==
               ESP_CODEC_DEV_OK;
   }
   result &= SetEs8389OperatingMode(Es8389OperatingMode::kSleep);
@@ -532,6 +526,7 @@ bool TGlassesP4Driver::InitAw93307() {
   auto& sensor = *chip_.aw93307;
   if (!sensor.Init(device::aw93307::kI2cFrequencyHz)) {
     bus_.aw93307_i2c_bus->Deinit(false);
+    LogMessage(LogLevel::kError, __FILE__, __LINE__, "InitAw93307 failed\n");
     return false;
   }
 
@@ -607,10 +602,12 @@ bool TGlassesP4Driver::InitBhi260ap() {
   if (!platform_hal_->GpioWrite(gpio::bhi260ap::kRst, 0) ||
       !platform_hal_->SetGpioMode(gpio::bhi260ap::kRst, GpioMode::kOutput) ||
       !platform_hal_->SetGpioMode(gpio::bhi260ap::kInt, GpioMode::kInput)) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__, "InitBhi260ap failed\n");
     return false;
   }
   platform_hal_->DelayMs(kBhi260apResetPulseMs);
   if (!platform_hal_->GpioWrite(gpio::bhi260ap::kRst, 1)) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__, "InitBhi260ap failed\n");
     return false;
   }
   platform_hal_->DelayMs(kBhi260apStartupDelayMs);
@@ -651,6 +648,7 @@ bool TGlassesP4Driver::InitLr2021() {
     return true;
   }
   if (!power_initialized_ || chip_.lr2021 == nullptr) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__, "InitLr2021 failed\n");
     return false;
   }
   bool result = platform_hal_->GpioWrite(gpio::lr2021::kRst, 0);
@@ -767,10 +765,13 @@ bool TGlassesP4Driver::InitLr2021() {
 }
 
 bool TGlassesP4Driver::InitPower() {
+  CreateDrivers();
   if (power_initialized_) {
     return true;
   }
   if (platform_hal_ == nullptr) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__,
+        "Cannot initialize power without a platform HAL\n");
     return false;
   }
   if (!InitLdoPower(4, 3300)) {
@@ -802,12 +803,26 @@ bool TGlassesP4Driver::InitPower() {
 
 bool TGlassesP4Driver::InitSdmmc(const char* base_path, int max_freq_khz) {
   if (base_path == nullptr || base_path[0] == '\0' || max_freq_khz <= 0) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__,
+        "Invalid SDMMC mount configuration\n");
     return false;
   }
   if (sd_card_.IsMounted()) {
-    return sd_card_.base_path() == base_path && IsSdmmcReady();
+    if (sd_card_.base_path() != base_path) {
+      LogMessage(LogLevel::kError, __FILE__, __LINE__,
+          "SD card is already mounted (path: %s)\n", sd_card_.base_path().c_str());
+      return false;
+    }
+    if (!IsSdmmcReady()) {
+      LogMessage(LogLevel::kError, __FILE__, __LINE__,
+          "Mounted SD card is not ready\n");
+      return false;
+    }
+    return true;
   }
   if (!power_initialized_) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__,
+        "Cannot initialize SDMMC before board power\n");
     return false;
   }
 
@@ -831,6 +846,8 @@ bool TGlassesP4Driver::InitSdmmc(const char* base_path, int max_freq_khz) {
 bool TGlassesP4Driver::InitSdspi(
     const char* base_path, spi_host_device_t host_id, int max_freq_khz) {
   if (base_path == nullptr || base_path[0] == '\0' || max_freq_khz <= 0) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__,
+        "Invalid SDSPI mount configuration\n");
     return false;
   }
   if (!InitMinimal() || !DeinitSdmmc()) {
@@ -964,6 +981,12 @@ bool TGlassesP4Driver::DeinitPower() {
   result &= DeinitLdoPower(4);
   power_initialized_ = false;
   return result;
+}
+
+bool TGlassesP4Driver::DeinitBq25896() {
+  chip_status_.bq25896.init_flag = false;
+  // 保留电量计共用的 I2C 总线，不修改充电配置。
+  return chip_.bq25896 == nullptr || chip_.bq25896->Deinit(false);
 }
 
 bool TGlassesP4Driver::DeinitRx8130ce() {
@@ -1155,11 +1178,7 @@ bool TGlassesP4Driver::PrepareMinimalDriversForPowerOff() {
   bool result = DeinitAw86224();
   result &= DeinitRx8130ce();
   result &= DeinitBq27220();
-  if (IsBq25896Ready()) {
-    // 仅解除驱动和总线初始化，保留充电配置，不断开电池供电。
-    result &= chip_.bq25896->Deinit(false);
-  }
-  chip_status_.bq25896.init_flag = false;
+  result &= DeinitBq25896();
   result &= DeinitPower();
   minimal_drivers_initialized_ = false;
   return result;

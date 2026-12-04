@@ -141,7 +141,7 @@ class TGlassesP4Driver {
   /**
    * @brief 初始化 BQ25896 并更新设备状态。
    * @return 芯片识别和配置成功返回 true；供电、总线或配置失败返回 false。
-   * @note 驱动对象创建和整板上电由上层初始化流程负责。
+   * @note 调用前须通过 InitPower 建立供电。
    * @note 已就绪时直接返回，不覆盖应用后续设置的充电参数。
    */
   bool InitBq25896();
@@ -164,9 +164,11 @@ class TGlassesP4Driver {
   bool DeinitAw86224();
   bool DeinitAw93307();
   bool DeinitBhi260ap();
+  bool DeinitBq25896();
   bool DeinitBq27220();
   bool DeinitEs8389();
   bool DeinitLr2021();
+  bool DeinitPower();
   bool DeinitRx8130ce();
   bool DeinitS023msafjf10111e1();
   bool DeinitSdmmc();
@@ -345,8 +347,6 @@ class TGlassesP4Driver {
    * @return 初始化成功返回 true，失败返回 false。
    */
   bool InitMinimalDrivers();
-
-  bool DeinitPower();
 
   AsyncInitManager async_init_manager_;
   std::unique_ptr<cpp_bus_driver::PlatformHal> platform_hal_;

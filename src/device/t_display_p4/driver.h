@@ -310,6 +310,7 @@ class TDisplayP4Driver {
   bool DeinitSdmmc(bool release_bus = true);
 
 #if defined(CONFIG_LILYGO_DEVICE_DRIVER_DEVICE_VERSION_V2)
+  bool DeinitAxp517();
   void DeinitKeyboardAxp517();
   bool DeinitEs8389();
   bool DeinitBhi260ap();

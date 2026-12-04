@@ -568,7 +568,7 @@ bool TDisplayP4Driver::InitKeyboardBacklight() {
   if (chip_.keyboard_sy7200a == nullptr) {
     chip_status_.keyboard_sy7200a.init_flag = false;
     LogMessage(LogLevel::kError, __FILE__, __LINE__,
-        "InitKeyboardBacklight failed\n");
+        "InitSy7200a failed (keyboard PWM not available)\n");
     return false;
   }
 
@@ -585,13 +585,13 @@ bool TDisplayP4Driver::InitKeyboardBacklight() {
     chip_.keyboard_sy7200a->Deinit();
     chip_status_.keyboard_sy7200a.init_flag = false;
     LogMessage(LogLevel::kError, __FILE__, __LINE__,
-        "InitKeyboardBacklight failed\n");
+        "InitSy7200a failed (keyboard PWM setup)\n");
     return false;
   }
 
   chip_status_.keyboard_sy7200a.init_flag = true;
   LogMessage(LogLevel::kInfo, __FILE__, __LINE__,
-      "InitKeyboardBacklight success\n");
+      "InitSy7200a success (keyboard backlight)\n");
   return true;
 }
 
@@ -671,6 +671,8 @@ bool TDisplayP4Driver::InitKeyboardExpansion() {
 
 bool TDisplayP4Driver::InitScreen() {
   if (!chip_status_.xl9535.init_flag) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__,
+        "Cannot initialize screen before XL9535\n");
     return false;
   }
   bool reset_pin_initialized = true;
@@ -723,6 +725,8 @@ bool TDisplayP4Driver::InitScreen() {
       result = InitRm69a10();
       break;
     default:
+      LogMessage(LogLevel::kError, __FILE__, __LINE__,
+          "Cannot initialize an unknown screen type\n");
       break;
   }
   if (!result) {
@@ -739,6 +743,8 @@ bool TDisplayP4Driver::InitTouch() {
     case device::ScreenType::kRm69a10:
       return chip_status_.gt9895.init_flag || InitGt9895();
     default:
+      LogMessage(LogLevel::kError, __FILE__, __LINE__,
+          "Cannot initialize touch for an unknown screen type\n");
       return false;
   }
 }
@@ -761,12 +767,16 @@ bool TDisplayP4Driver::InitSpiffs(
 
 bool TDisplayP4Driver::InitSdmmc(const char* base_path, int max_freq_khz) {
   if (base_path == nullptr || base_path[0] == '\0' || max_freq_khz <= 0) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__,
+        "Invalid SDMMC mount configuration\n");
     return false;
   }
   if (sd_card_.IsMounted() && !DeinitSdmmc()) {
     return false;
   }
   if (!chip_status_.xl9535.init_flag || chip_.xl9535 == nullptr) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__,
+        "Cannot initialize SDMMC before XL9535\n");
     return false;
   }
   bool power_enabled = true;
@@ -807,12 +817,16 @@ bool TDisplayP4Driver::InitSdmmc(const char* base_path, int max_freq_khz) {
 bool TDisplayP4Driver::InitSdspi(
     const char* base_path, spi_host_device_t host_id, int max_freq_khz) {
   if (base_path == nullptr || base_path[0] == '\0' || max_freq_khz <= 0) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__,
+        "Invalid SDSPI mount configuration\n");
     return false;
   }
   if (sd_card_.IsMounted() && !DeinitSdmmc()) {
     return false;
   }
   if (!chip_status_.xl9535.init_flag || chip_.xl9535 == nullptr) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__,
+        "Cannot initialize SDSPI before XL9535\n");
     return false;
   }
   bool power_enabled = true;
@@ -1352,6 +1366,8 @@ bool TDisplayP4Driver::DetectScreenType() {
   screen_info_ = nullptr;
 
   if (!chip_status_.xl9535.init_flag) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__,
+        "Cannot detect screen type before XL9535\n");
     return false;
   }
   bool reset_pin_initialized = true;

@@ -187,6 +187,7 @@ class TDisplayP4AirDriver {
   bool InitSdspi(const char* base_path, spi_host_device_t host_id,
       int max_freq_khz = SDMMC_FREQ_DEFAULT);
 
+  bool DeinitAxp517();
   bool DeinitEs8390();
   bool DeinitBhi260ap();
   bool DeinitQmc6309();

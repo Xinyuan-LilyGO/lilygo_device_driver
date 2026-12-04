@@ -262,7 +262,7 @@ inline constexpr double kScreenMipiDsiDpiClkMhz =
     (kScreenHeight + kScreenMipiDsiVsync + kScreenMipiDsiVbp +
         kScreenMipiDsiVfp) * kScreenRefreshRateHz / 1000000.0;
 inline constexpr int kScreenDataLaneNum = 1;
-inline constexpr int kScreenLaneBitRateMbps = 1000;
+inline constexpr int kScreenLaneBitRateMbps = 750;
 }  // namespace s023msafjf10111e1
 
 namespace screen {

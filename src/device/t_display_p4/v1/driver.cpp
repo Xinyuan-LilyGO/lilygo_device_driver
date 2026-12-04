@@ -138,12 +138,9 @@ bool TDisplayP4Driver::Init(InitMode mode) {
   const bool result = InitDrivers(mode);
   const int64_t elapsed_time_us =
       platform_hal_->GetSystemTimeUs() - start_time_us;
-  LogMessage(result ? LogLevel::kInfo : LogLevel::kError, __FILE__, __LINE__,
-      "TDisplayP4Driver init (mode: %s, result: %s, elapsed: %lld "
-      "ms)\n",
+  LogMessage(LogLevel::kInfo, __FILE__, __LINE__,
+      "TDisplayP4Driver init timing (mode: %s, elapsed: %lld ms)\n",
       mode == InitMode::kAsync ? "async" : "sync",
-      result ? (mode == InitMode::kAsync ? "tasks scheduled" : "success")
-             : "failed",
       static_cast<long long>(elapsed_time_us / 1000));
   return result;
 }
@@ -546,20 +543,25 @@ bool TDisplayP4Driver::InitImu() {
   if (IsImuReady()) {
     return true;
   }
-  if (bus_.imu_i2c_bus == nullptr || !bus_.imu_i2c_bus->InitBus()) {
+  if (bus_.imu_i2c_bus == nullptr) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__,
+        "Cannot initialize IMU without an I2C bus\n");
+    return false;
+  }
+  if (!bus_.imu_i2c_bus->InitBus()) {
     return false;
   }
 
   if (InitIcm20948()) {
     imu_type_ = ImuType::kIcm20948;
     LogMessage(LogLevel::kInfo, __FILE__, __LINE__,
-        "Auto detected T-Display-P4 IMU: ICM20948\n");
+        "Auto detected IMU: ICM20948\n");
     return true;
   }
   if (InitQmi8658() && InitQmc6309()) {
     imu_type_ = ImuType::kQmi8658Qmc6309;
     LogMessage(LogLevel::kInfo, __FILE__, __LINE__,
-        "Auto detected T-Display-P4 IMU: QMI8658 + QMC6309\n");
+        "Auto detected IMU: QMI8658 + QMC6309\n");
     return true;
   }
   // 新组合必须完整初始化；单颗芯片函数只管理自身。
@@ -612,6 +614,7 @@ bool TDisplayP4Driver::InitQmi8658() {
   }
   chip_status_.qmi8658.init_flag = false;
   if (bus_.imu_i2c_bus == nullptr || !bus_.imu_i2c_bus->InitBus()) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__, "InitQmi8658 failed\n");
     return false;
   }
   chip_.qmi8658 = std::make_unique<SensorQMI8658>();
@@ -644,6 +647,7 @@ bool TDisplayP4Driver::InitQmc6309() {
   }
   chip_status_.qmc6309.init_flag = false;
   if (bus_.imu_i2c_bus == nullptr || !bus_.imu_i2c_bus->InitBus()) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__, "InitQmc6309 failed\n");
     return false;
   }
   chip_.qmc6309 = std::make_unique<SensorQMC6309>();
@@ -679,11 +683,13 @@ bool TDisplayP4Driver::InitSx1262() {
     return true;
   }
   if (IsLr2021Ready() || chip_.sx1262 == nullptr) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__, "InitSx1262 failed\n");
     return false;
   }
 
   chip_status_.sx1262.init_flag = false;
   if (!chip_status_.xl9535.init_flag || chip_.xl9535 == nullptr) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__, "InitSx1262 failed\n");
     return false;
   }
   bool reset_pin_initialized = true;
@@ -694,7 +700,7 @@ bool TDisplayP4Driver::InitSx1262() {
       !chip_.sx1262->Init(device::sx1262::kSpiFrequencyHz)) {
     chip_.xl9535->GpioWrite(gpio::xl9535::kRadioRst, 0);
     LogMessage(
-        LogLevel::kInfo, __FILE__, __LINE__, "SX1262 transport probe failed\n");
+        LogLevel::kError, __FILE__, __LINE__, "SX1262 transport probe failed\n");
     return false;
   }
 
@@ -708,7 +714,7 @@ bool TDisplayP4Driver::InitSx1262() {
   if (!detected) {
     chip_.sx1262->Deinit(false);
     chip_.xl9535->GpioWrite(gpio::xl9535::kRadioRst, 0);
-    LogMessage(LogLevel::kInfo, __FILE__, __LINE__,
+    LogMessage(LogLevel::kError, __FILE__, __LINE__,
         "SX1262 chip detection failed, trying LR2021\n");
     return false;
   }
@@ -734,11 +740,13 @@ bool TDisplayP4Driver::InitLr2021() {
     return true;
   }
   if (IsSx1262Ready() || chip_.lr2021 == nullptr) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__, "InitLr2021 failed\n");
     return false;
   }
 
   chip_status_.lr2021.init_flag = false;
   if (!chip_status_.xl9535.init_flag || chip_.xl9535 == nullptr) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__, "InitLr2021 failed\n");
     return false;
   }
   bool reset_pin_initialized = true;
@@ -869,6 +877,8 @@ bool TDisplayP4Driver::InitScreenBacklight() {
     case device::ScreenType::kRm69a10:
       return true;
     default:
+      LogMessage(LogLevel::kError, __FILE__, __LINE__,
+          "Cannot initialize backlight for an unknown screen type\n");
       return false;
   }
 }

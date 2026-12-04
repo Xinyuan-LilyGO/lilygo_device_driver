@@ -45,12 +45,9 @@ bool TDisplayP4Driver::Init(InitMode mode) {
   const bool result = InitDrivers(mode);
   const int64_t elapsed_time_us =
       platform_hal_->GetSystemTimeUs() - start_time_us;
-  LogMessage(result ? LogLevel::kInfo : LogLevel::kError, __FILE__, __LINE__,
-      "TDisplayP4Driver init (mode: %s, result: %s, elapsed: "
-      "%lld ms)\n",
+  LogMessage(LogLevel::kInfo, __FILE__, __LINE__,
+      "TDisplayP4Driver init timing (mode: %s, elapsed: %lld ms)\n",
       mode == InitMode::kAsync ? "async" : "sync",
-      result ? (mode == InitMode::kAsync ? "tasks scheduled" : "success")
-             : "failed",
       static_cast<long long>(elapsed_time_us / 1000));
   return result;
 }
@@ -114,7 +111,11 @@ bool TDisplayP4Driver::InitAxp517() {
 bool TDisplayP4Driver::InitKeyboardAxp517() {
   namespace keyboard = t_display_p4::keyboard_expansion;
   if (chip_.keyboard_axp517) return true;
-  if (!minimal_drivers_initialized_) return false;
+  if (!minimal_drivers_initialized_) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__,
+        "InitKeyboardAxp517 failed\n");
+    return false;
+  }
   if (!bus_.xl9555_i2c_bus) {
     bus_.xl9555_i2c_bus = std::make_shared<cpp_bus_driver::HardwareI2c>(
         keyboard::gpio::xl9555::kSda, keyboard::gpio::xl9555::kScl,
@@ -122,7 +123,11 @@ bool TDisplayP4Driver::InitKeyboardAxp517() {
   }
   constexpr auto address = keyboard::device::axp517::kI2cAddress;
   if (!bus_.xl9555_i2c_bus->InitBus() ||
-      !bus_.xl9555_i2c_bus->Probe(address)) return false;
+      !bus_.xl9555_i2c_bus->Probe(address)) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__,
+        "InitKeyboardAxp517 failed\n");
+    return false;
+  }
   auto bus = std::make_shared<cpp_bus_driver::HardwareI2c>(bus_.xl9555_i2c_bus);
   auto chip = std::make_unique<cpp_bus_driver::Axp517>(bus, address);
   cpp_bus_driver::Axp517::Status status;
@@ -135,9 +140,12 @@ bool TDisplayP4Driver::InitKeyboardAxp517() {
       !chip->SetTypeCRole(cpp_bus_driver::Axp517::TypeCRole::kSink) ||
       !chip->SetChargeCurrent(keyboard::device::axp517::kDefaultChargeCurrentMa)) {
     chip->Deinit(false);
+    LogMessage(LogLevel::kError, __FILE__, __LINE__,
+        "InitKeyboardAxp517 failed\n");
     return false;
   }
   chip_.keyboard_axp517 = std::move(chip);
+  LogMessage(LogLevel::kInfo, __FILE__, __LINE__, "InitKeyboardAxp517 success\n");
   return true;
 }
 
@@ -479,7 +487,7 @@ bool TDisplayP4Driver::InitEs8389() {
   if (result) {
     result &= (esp_codec_dev_set_out_vol(es8389_output_codec_dev_, 100) ==
                ESP_CODEC_DEV_OK);
-    result &= (esp_codec_dev_set_in_gain(es8389_input_codec_dev_, 20.0f) ==
+    result &= (esp_codec_dev_set_in_gain(es8389_input_codec_dev_, 30.5f) ==
                ESP_CODEC_DEV_OK);
   }
 
@@ -509,11 +517,13 @@ bool TDisplayP4Driver::InitLr2021() {
     return true;
   }
   if (chip_.lr2021 == nullptr) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__, "InitLr2021 failed\n");
     return false;
   }
 
   chip_status_.lr2021.init_flag = false;
   if (!chip_status_.xl9535.init_flag || chip_.xl9535 == nullptr) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__, "InitLr2021 failed\n");
     return false;
   }
   bool reset_pin_initialized = true;
@@ -652,6 +662,7 @@ bool TDisplayP4Driver::InitL76k() {
   platform_hal_->DelayMs(10);
   reset_initialized &= chip_.xl9535->GpioWrite(gpio::xl9535::kGpsRst, 1);
   if (!reset_initialized) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__, "InitL76k failed\n");
     return false;
   }
   platform_hal_->DelayMs(100);
@@ -723,6 +734,11 @@ bool TDisplayP4Driver::InitPower() {
   if (power_initialized_) {
     return true;
   }
+  if (platform_hal_ == nullptr) {
+    LogMessage(LogLevel::kError, __FILE__, __LINE__,
+        "Cannot initialize power without a platform HAL\n");
+    return false;
+  }
   // 先预置使能电平，再配置输出方向；后续开关电源只需切换电平。
   if (!Set3v3PowerEnabled(true) ||
       !platform_hal_->SetGpioMode(gpio::power::kEnable3v3,
@@ -748,6 +764,8 @@ bool TDisplayP4Driver::InitScreenBacklight() {
     case device::ScreenType::kRm69a10:
       return true;
     default:
+      LogMessage(LogLevel::kError, __FILE__, __LINE__,
+          "Cannot initialize backlight for an unknown screen type\n");
       return false;
   }
 }
@@ -840,6 +858,11 @@ bool TDisplayP4Driver::Set3v3PowerEnabled(bool enabled) {
     return false;
   }
   return platform_hal_->GpioWrite(gpio::power::kEnable3v3, enabled);
+}
+
+bool TDisplayP4Driver::DeinitAxp517() {
+  chip_status_.axp517.init_flag = false;
+  return chip_.axp517 == nullptr || chip_.axp517->Deinit(false);
 }
 
 bool TDisplayP4Driver::DeinitPower() {
@@ -1039,10 +1062,7 @@ bool TDisplayP4Driver::PrepareMinimalDriversForPowerOff() {
     result &= chip_.xl9535->Deinit(false);
     chip_status_.xl9535.init_flag = false;
   }
-  if (chip_status_.axp517.init_flag && chip_.axp517 != nullptr) {
-    result &= chip_.axp517->Deinit(false);
-    chip_status_.axp517.init_flag = false;
-  }
+  result &= DeinitAxp517();
 
   if (result) {
     result = DeinitPower();
