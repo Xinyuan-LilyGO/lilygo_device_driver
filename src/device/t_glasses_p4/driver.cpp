@@ -23,7 +23,7 @@ extern const uint8_t kBhi260apFirmwareEnd[]
 
 // 设备正常显示时的镜像模式。
 constexpr auto kDefaultScreenMirror =
-    cpp_bus_driver::S023msafjf10111e1::MirrorMode::kHorizontal;
+    cpp_bus_driver::S023msafjf10111e1::MirrorMode::kVertical;
 
 constexpr device::ScreenInfo kScreenInfo = {
     .type = device::ScreenType::kS023msafjf10111e1,
@@ -906,9 +906,6 @@ bool TGlassesP4Driver::DeinitEs8389() {
   }
   chip_status_.es8389.init_flag = false;
   es8389_operating_mode_ = Es8389OperatingMode::kSleep;
-  if (power_initialized_) {
-    result &= SetAudioPowerEnabled(false);
-  }
   return result;
 }
 
@@ -1073,45 +1070,44 @@ bool TGlassesP4Driver::SetAw86224Standby() {
 
 bool TGlassesP4Driver::SetEs8389OperatingMode(Es8389OperatingMode mode) {
   if (!IsEs8389Ready()) {
-    return mode == Es8389OperatingMode::kSleep;
-  }
-  if (mode == es8389_operating_mode_) {
-    return true;
+    return mode == Es8389OperatingMode::kSleep &&
+           (!power_initialized_ || SetAudioPowerEnabled(false));
   }
   if (mode != Es8389OperatingMode::kSleep &&
       mode != Es8389OperatingMode::kActive) {
     return false;
   }
-  if (mode == Es8389OperatingMode::kSleep) {
-    bool result =
-        esp_codec_dev_close(es8389_input_codec_dev_) == ESP_CODEC_DEV_OK;
-    result &=
-        esp_codec_dev_close(es8389_output_codec_dev_) == ESP_CODEC_DEV_OK;
-    if (result) {
-      es8389_operating_mode_ = mode;
+  if (mode == Es8389OperatingMode::kActive) {
+    if (mode == es8389_operating_mode_) {
+      return true;
     }
-    return result;
+    if (SetAudioPowerEnabled(true)) {
+      platform_hal_->DelayMs(50);
+      esp_codec_dev_sample_info_t output_sample_info = {
+          .bits_per_sample = device::es8389::kBitsPerSample,
+          .channel = device::es8389::kChannel,
+          .channel_mask = ESP_CODEC_DEV_MAKE_CHANNEL_MASK(0) |
+                          ESP_CODEC_DEV_MAKE_CHANNEL_MASK(1),
+          .sample_rate = device::es8389::kSampleRate,
+          .mclk_multiple = device::es8389::kMclkMultiple,
+      };
+      esp_codec_dev_sample_info_t input_sample_info = output_sample_info;
+      if (esp_codec_dev_open(es8389_output_codec_dev_, &output_sample_info) ==
+              ESP_CODEC_DEV_OK &&
+          esp_codec_dev_open(es8389_input_codec_dev_, &input_sample_info) ==
+              ESP_CODEC_DEV_OK &&
+          esp_codec_dev_set_in_gain(es8389_input_codec_dev_, 30.5f) ==
+              ESP_CODEC_DEV_OK) {
+        es8389_operating_mode_ = mode;
+        return true;
+      }
+    }
   }
-  esp_codec_dev_sample_info_t output_sample_info = {
-      .bits_per_sample = device::es8389::kBitsPerSample,
-      .channel = device::es8389::kChannel,
-      .channel_mask = ESP_CODEC_DEV_MAKE_CHANNEL_MASK(0) |
-                      ESP_CODEC_DEV_MAKE_CHANNEL_MASK(1),
-      .sample_rate = device::es8389::kSampleRate,
-      .mclk_multiple = device::es8389::kMclkMultiple,
-  };
-  esp_codec_dev_sample_info_t input_sample_info = output_sample_info;
-  if (esp_codec_dev_open(es8389_output_codec_dev_, &output_sample_info) !=
-      ESP_CODEC_DEV_OK) {
-    return false;
-  }
-  if (esp_codec_dev_open(es8389_input_codec_dev_, &input_sample_info) !=
-      ESP_CODEC_DEV_OK) {
-    esp_codec_dev_close(es8389_output_codec_dev_);
-    return false;
-  }
-  es8389_operating_mode_ = mode;
-  return true;
+  bool result = esp_codec_dev_close(es8389_input_codec_dev_) == ESP_CODEC_DEV_OK;
+  result &= esp_codec_dev_close(es8389_output_codec_dev_) == ESP_CODEC_DEV_OK;
+  result &= SetAudioPowerEnabled(false);
+  es8389_operating_mode_ = Es8389OperatingMode::kSleep;
+  return mode == Es8389OperatingMode::kSleep && result;
 }
 
 bool TGlassesP4Driver::SetLr2021OperatingMode(Lr2021OperatingMode mode) {

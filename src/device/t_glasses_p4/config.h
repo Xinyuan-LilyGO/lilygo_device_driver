@@ -216,10 +216,10 @@ inline constexpr uint8_t kSliderChannelCount = 4;
 inline constexpr uint8_t kSliderWidgetIndex = 0;
 inline constexpr uint8_t kButtonWidgetIndex = 1;
 inline constexpr std::array<uint8_t, 5> kElectrodes = {4, 0, 1, 3, 5};
-inline constexpr uint32_t kSliderTouchThreshold = 900000;
+inline constexpr uint32_t kSliderTouchThreshold = 1500000;
 inline constexpr uint32_t kSliderPositionThreshold = 50000;
-inline constexpr uint32_t kButtonTouchThreshold = 360000;
-inline constexpr int32_t kSliderSignalTouchThreshold = 360000000;
+inline constexpr uint32_t kButtonTouchThreshold = 750000;
+inline constexpr int32_t kSliderSignalTouchThreshold = 600000000;
 inline constexpr int32_t kSliderSignalReleaseThreshold =
     kSliderSignalTouchThreshold / 2;
 inline constexpr uint8_t kSliderSignalDebounceSamples = 3;
