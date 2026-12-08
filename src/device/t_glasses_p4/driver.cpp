@@ -23,7 +23,7 @@ extern const uint8_t kBhi260apFirmwareEnd[]
 
 // 设备正常显示时的镜像模式。
 constexpr auto kDefaultScreenMirror =
-    cpp_bus_driver::S023msafjf10111e1::MirrorMode::kVertical;
+    cpp_bus_driver::S023msafjf10111e1::MirrorMode::kHorizontal;
 
 constexpr device::ScreenInfo kScreenInfo = {
     .type = device::ScreenType::kS023msafjf10111e1,
